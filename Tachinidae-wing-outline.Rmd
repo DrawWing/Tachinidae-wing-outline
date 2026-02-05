@@ -1,0 +1,794 @@
+---
+title: "Analysis of Tachinidae wing outline"
+subtitle: "Supplementary document with statistical analysis"
+author: 
+  - name: "Adam Tofilski"
+    affiliation: University of Agriculture in Krakow, Poland
+    orcid: 0000-0002-3898-7029
+date: today
+date-format: iso
+format: 
+  html:
+    self-contained: true
+    toc: true
+---
+
+```{r setup, include = FALSE}
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  tidy = TRUE, tidy.opts = list(arrow=TRUE, indent=2)
+)
+options(digits=3) 
+
+```
+
+## Libraries
+
+```{r libraries}
+# calculations
+library(geomorph) # GPA 
+library(Morpho) # LDA
+library(phytools) # phylosig
+library(caper) # comparative.data
+
+# plotting and visualization
+library(ggplot2)# plots
+ggplot2::theme_set(theme_light())
+library(ggtree)  # tree plots
+library(stringr) # str_split_fixed
+library(ggpubr)  # ggarange
+library(cowplot) # ggdraw
+
+```
+
+## Variable names
+
+```{r var-names}
+
+p = 51 # number of landmarks
+k = 2  # number of dimensions, in this case 2 for coordinates (x, y)
+
+# create coordinates names used by IdentiFly
+xyNames = c("x1", "y1")
+for (i in 2:p) {
+  xyNames = c(xyNames, paste0("x", i))
+  xyNames = c(xyNames, paste0("y", i))
+}
+xyNames
+
+# create matrix used for sliding semilandmarks
+slidingMat = cbind(before = seq(from =1, to = p-2), 
+                    slide = seq(from =2, to = p-1), 
+                    after = seq(from =3, to = p))
+
+# define which landmarks are connected by lines in wireframe graph
+linkX <- seq(from=1, to=p-1)
+linkY <- seq(from=2, to=p)
+links <- cbind(linkX, linkY)
+
+GP1 <- gridPar(pt.bg = "blue", link.col = "blue", pt.size = 1, tar.pt.bg = "red",
+  tar.link.col = "red")
+
+```
+
+## Functions
+
+```{r functions}
+
+# calculate signed angle between two vectors in radians
+signed_angle <- function(a, b) {
+  stopifnot(
+    is.numeric(a), 
+    is.numeric(b),
+    length(a) == 2L, 
+    length(b) == 2L
+  )
+
+  cross <- a[1L] * b[2L] - a[2L] * b[1L] # 2D cross product (scalar)
+  dot   <- sum(a * b) # dot product
+
+  atan2(cross, dot)
+}
+
+# calculate second moment of area of a closed outline
+# otl: matrix (p x 2) of ordered outline coordinates
+# n: number of integration strips
+moment_of_inertia <- function(otl, n = 100L) {
+  stopifnot(
+    is.matrix(otl),
+    ncol(otl) == 2L,
+    nrow(otl) >= 3L,
+    is.numeric(n), 
+    n > 0
+  )
+
+  p <- nrow(otl)
+
+  # translate outline to last landmark
+  otl <- sweep(otl, 2L, otl[p, ], "-")
+
+  # rotate outline so wing length is horizontal
+  base  <- (otl[1L, ] + otl[p, ]) / 2
+  theta <- -signed_angle(c(0, 1), base)
+
+  rMat <- matrix(
+    c(cos(theta), -sin(theta),
+      sin(theta),  cos(theta)),
+    nrow = 2L, byrow = TRUE
+  )
+
+  rotated <- otl %*% t(rMat)
+
+  # find wing tip (minimum x)
+  tipI <- which.min(rotated[, 1L])
+  tipX <- rotated[tipI, 1L]
+
+  # integration grid
+  wingLgh <- -tipX
+  step <- wingLgh / n
+  r <- rev(seq(from = tipX + step / 2, length.out = n, by = step))
+
+  ante <- numeric(n)
+  post <- numeric(n)
+
+  # interpolate anterior and posterior outlines
+  for (i in seq_len(n)) {
+    x <- r[i]
+
+    # anterior surface
+    j <- which(rotated[-p, 1L] > x & rotated[-1L, 1L] <= x)[1L]
+    if (is.na(j) || j >= tipI) return(NULL)
+
+    t <- (x - rotated[j, 1L]) /
+         (rotated[j + 1L, 1L] - rotated[j, 1L])
+
+    ante[i] <- rotated[j, 2L] +
+               t * (rotated[j + 1L, 2L] - rotated[j, 2L])
+
+    # posterior surface
+    k <- which(rotated[-1L, 1L] > x & rotated[-p, 1L] <= x)
+    k <- tail(k, 1L)
+    if (is.na(k) || k < tipI) return(NULL)
+
+    t <- (x - rotated[k + 1L, 1L]) /
+         (rotated[k, 1L] - rotated[k + 1L, 1L])
+
+    post[i] <- rotated[k + 1L, 2L] +
+               t * (rotated[k, 2L] - rotated[k + 1L, 2L])
+  }
+
+  # second moment of area
+  m  <- (ante - post) * step
+  S2 <- r^2 * m
+
+  all <- data.frame(r = r, m = m, S2 = S2)
+
+  list(
+    area = sum(m),
+    S2 = sum(S2),
+    length = wingLgh,
+    tip = tipI,
+    all_data = all
+  )
+}
+
+# calculate polygon area (signed)
+# otl: matrix of ordered counter-clockwise outline coordinates
+polygon_area <- function(otl) {
+  stopifnot(
+    is.matrix(otl),
+    ncol(otl) == 2L,
+    nrow(otl) >= 3L
+  )
+
+  # close polygon if needed
+  if (!identical(otl[1L, ], otl[nrow(otl), ])) {
+    otl <- rbind(otl, otl[1L, ])
+  }
+
+  # shoelace formula
+  A <- sum(
+    otl[-nrow(otl), 1L] * otl[-1L, 2L] -
+    otl[-1L, 1L] * otl[-nrow(otl), 2L]
+  ) / 2
+
+  A
+}
+
+# second moment of area of open polygon about axis through first and last point
+polygon_S2 <- function(otl) {
+  stopifnot(
+    is.matrix(otl),
+    ncol(otl) == 2L,
+    nrow(otl) >= 3L
+  )
+
+  if (identical(otl[1L, ], otl[nrow(otl), ])) 
+    stop("Use exclusively open polygon.")
+  
+  # close polygon 
+  otl <- rbind(otl, otl[1L, ])
+
+  # translate outline to penultimate landmark because last overlaps with first
+  otl <- sweep(otl, 2L, otl[nrow(otl)-1, ], "-")
+
+  # rotate outline so wing length is horizontal
+  theta <- -signed_angle(c(0, 1), otl[1L, ])
+
+  rMat <- matrix(
+    c(cos(theta), -sin(theta),
+      sin(theta),  cos(theta)),
+    nrow = 2L, byrow = TRUE
+  )
+
+  rotated <- otl %*% t(rMat)
+  
+  x <- rotated[, 1L]
+  y <- rotated[, 2L]
+
+  # shoelace term
+  a <- x[-length(x)] * y[-1L] -
+       x[-1L] * y[-length(y)]
+
+  # second moment about axis (y-axis)
+  Iy <- sum(
+    (x[-length(x)]^2 +
+     x[-length(x)] * x[-1L] +
+     x[-1L]^2) * a
+  ) / 12
+
+  abs(Iy)
+}
+
+```
+
+## Read data
+
+```{r read-data}
+
+# read outline data
+dataOtlXy <- read.csv(
+  "obrys-males.csv",
+  sep = ";",
+  row.names = 1
+)
+
+# scale parameters
+unitFactor <- 1000      # 1 m = 1000 mm
+resolution <- 282196    # pixels per meter
+scale <- unitFactor / resolution
+
+# convert pixels to millimeters
+dataOtlMm <- dataOtlXy * scale
+
+# extract wing metadata from row names
+wingInfo <- stringr::str_split_fixed(rownames(dataOtlXy), "-", 5)[, 1:4]
+colnames(wingInfo) <- c("genus", "species", "sex", "nr")
+
+dataWing <- as.data.frame(wingInfo)
+rownames(dataWing) <- rownames(dataOtlMm)
+
+# combined genus–species label
+dataWing$genSpec <- paste(dataWing$genus, dataWing$species, sep = " ")
+
+# combine metadata with outline coordinates
+dataOtlMm <- cbind(dataWing, dataOtlMm)
+
+```
+
+## Create tree
+
+```{r tree}
+
+taxonomy = read.csv("taxonomy-males.csv", sep = ";", row.names = 1)
+
+# verify taxonomy with gbif
+nameSpecies = taxonomy$species
+# nameSpecies <- gsub("_", " ", nameSpecies)
+library(rgbif)
+gbif_ids <- rgbif::name_backbone_checklist(name = nameSpecies, family = "Tachinidae")
+
+# create species list for class2tree
+speciesList <- vector("list", length(taxonomy$species))
+names(speciesList) <- taxonomy$species
+for (i in seq_along(taxonomy$species)) {
+  speciesList[[i]] <- data.frame(
+    name = as.character(taxonomy[i, c("subfamily", "tribe", "genus", "species")]),
+    rank = c("subfamily", "tribe", "genus", "species"),
+    id   = NA, # dummy column to patch bug in taxize
+    stringsAsFactors = FALSE
+  )
+}
+library(taxize)
+treeMore <- taxize::class2tree(speciesList, check=FALSE)
+tree = treeMore$phylo
+
+# make tip edges longer
+delta <- 5  # value to add to every tip edge
+# identify tip edges (edges whose child is a tip)
+tip_edges <- which(tree$edge[, 2] <= Ntip(tree))
+# increase their lengths
+tree$edge.length[tip_edges] <- tree$edge.length[tip_edges] + delta
+
+tree$node.label[1] = "Tachinidae" # root name
+# add root edge
+tree$root.edge<-1
+tree<-rootedge.to.singleton(tree)
+ggtree(tree) + 
+  geom_label2(aes(x = branch, label = label, subset = !isTip), size = 2, fill = "white") + 
+  geom_tiplab(size = 1) +
+  coord_cartesian(clip = "off")
+
+```
+
+## GPA
+
+```{r gpa}
+
+outline3D <- arrayspecs(dataOtlMm[,xyNames], p, k)
+dimnames(outline3D)[[3]] <- row.names(dataOtlMm)
+# Using Procrustes Distance for sliding
+outlineGPA <- gpagen(outline3D, curves=slidingMat, ProcD=TRUE, print.progress = FALSE, PrinAxes = FALSE)
+plotAllSpecimens(outlineGPA$coords,links=links,label=TRUE,
+                 plot_param = list(pt.bg = "black", pt.cex = 0.5,
+                                   mean.bg = "red", mean.cex=1, link.col="red",
+                                   txt.pos=3, txt.cex=1))
+
+dataWing$CS = outlineGPA$Csize
+
+dataOtlAligned <- two.d.array(outlineGPA$coords)
+colnames(dataOtlAligned) <- xyNames
+
+dataOtlSpec = aggregate(dataOtlAligned, 
+                        by = list(dataWing$genSpec), 
+                        FUN = mean)
+dataOtlSpec = data.frame(dataOtlSpec, row.names = 1)
+
+dataOtlAligned = as.data.frame(dataOtlAligned)
+dataOtlAligned = cbind(dataWing, dataOtlAligned)
+
+```
+
+## Sample size
+
+```{r n}
+
+# number of wings
+nrow(dataOtlXy)
+
+# number of subfamilies
+nameSubfamily = sort(unique(taxonomy$subfamily))
+length(nameSubfamily)
+nameSubfamily
+
+# number of tribes
+nameTribe = sort(unique(taxonomy$tribe))
+length(nameTribe)
+nameTribe
+
+# number of genera
+nameGenus = sort(unique(taxonomy$genus))
+length(nameGenus)
+
+# number of species
+length(nameSpecies)
+
+```
+
+## Wing paremeters
+
+```{r wing-para}
+
+nOtl = dim(outline3D)[3]
+S2Vec = numeric(nOtl)
+lghVec = numeric(nOtl)
+tipVec = numeric(nOtl)
+areaVec = numeric(nOtl)
+for (i in 1:nOtl) {
+  otl = outline3D[,,i]
+  outList=moment_of_inertia(otl, 100)
+  S2Vec[i]=outList$S2
+  lghVec[i]=outList$length
+  tipVec[i]=outList$tip
+  areaVec[i]=outList$area
+}
+
+dataWing$R = lghVec # wing length
+summary(dataWing$R)
+
+# histogram of wing length
+ggplot(dataWing, aes(x=R)) + 
+  geom_histogram() +
+    labs(x = "wing length (mm)")
+
+dataWing$S = areaVec # wing area
+summary(dataWing$S)
+
+dataWing$S2 = S2Vec # second moment of area
+summary(dataWing$S2)
+
+dataWing$meanC = dataWing$S / dataWing$R # mean chord
+summary(dataWing$meanC)
+
+dataWing$AR = dataWing$R/dataWing$meanC # aspect ratio
+summary(dataWing$AR)
+
+dataWing$r2 = sqrt( dataWing$S2 / dataWing$S) # radius of second moment of area
+summary(dataWing$r2)
+
+dataWing$r2star = dataWing$r2 / dataWing$R # nondimensional radius of second moment of area
+summary(dataWing$r2star)
+
+```
+
+## Wing length regression
+
+```{r regression}
+
+dataWingSpec = log(dataWing[ , c("CS", "R", "S", "S2", "AR", "meanC", "r2", "r2star")])
+dataWingSpec <- aggregate(dataWingSpec, by = list(dataWing$genSpec), FUN = mean)
+colnames(dataWingSpec)[1] = "genSpec"
+
+dataWingLog = log(dataWing[ , c("CS", "R", "S", "S2", "AR", "meanC", "r2", "r2star")])
+colnames(dataWingLog) = paste0("log", colnames(dataWingLog))
+
+dataSpecLog <- aggregate(dataWingLog, by = list(dataWing$genSpec), FUN = mean)
+colnames(dataSpecLog)[1] = "genSpec"
+
+dataPgls = caper::comparative.data(
+  phy = tree,
+  data = dataSpecLog,
+  names.col = "genSpec",
+  vcv = TRUE,
+  na.omit = TRUE
+)
+
+```
+
+### Wing area
+
+```{r S}
+
+fit <- pgls(logS ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+df <- fit$n - fit$k
+tval <- qt(0.975, df)
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logS, fit = fit$fitted)
+figRegA = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(S)"
+  )
+
+```
+
+### Second moment of Wing area
+
+```{r S2}
+
+fit <- pgls(logS2 ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logS2, fit = fit$fitted)
+figRegB = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(S2)"
+  )
+
+```
+
+### Wing aspect ratio
+
+```{r AR}
+
+fit <- pgls(logAR ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logAR, fit = fit$fitted)
+figRegC = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(AR)"
+  )
+
+```
+
+### Mean wing chord
+
+```{r c}
+
+fit <- pgls(logmeanC ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logmeanC, fit = fit$fitted)
+figRegD = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(c)"
+  )
+
+```
+
+### Radius of second moment of area
+
+```{r r2}
+
+fit <- pgls(logr2 ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logr2, fit = fit$fitted)
+figRegE = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(r2)"
+  )
+
+```
+
+### Nondimensional radius of second moment of area
+
+```{r r2star}
+
+fit <- pgls(logr2star ~ logR, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
+coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logr2star, fit = fit$fitted)
+figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(r2*)"
+  )
+
+```
+
+### Regression plots
+
+```{r figR}
+
+figReg = ggarrange(figRegA, figRegB, figRegC, figRegD, figRegE, figRegF, 
+          labels = c("a", "R", "c", "d", "e", "f"), 
+          font.label = list(size = 12, face = "bold"),
+          ncol = 2, nrow = 3)
+annotate_figure(figReg, bottom = text_grob("log(wing length)"))
+
+```
+
+## PCA
+
+```{r pca}
+
+outlinePCA = gm.prcomp(outlineGPA$coords)
+invisible(capture.output(summaryPca <- summary(outlinePCA)))
+
+# number of PC explaining 95% of variance
+nPc95 <- which(summaryPca$PC.summary[3, ] >= 0.95)[1]
+nPc95
+# number of PC explaining 99% of variance
+nPc99 <- which(summaryPca$PC.summary[3, ] >= 0.99)[1]
+nPc99
+
+varExp = outlinePCA$sdev^2 / sum(outlinePCA$sdev^2)
+varExp = data.frame(PC=c(1:length(varExp)), var =varExp)
+ggplot(varExp, aes(x=PC, y=var)) + 
+  geom_col() + 
+  labs(x = NULL, y = NULL) +
+  coord_cartesian(xlim = c(0, nPc99 + 0.5), ylim = c(0, 0.6), expand = FALSE) + 
+  theme_classic() + theme(plot.background = element_rect(colour = "black"))
+
+outlinePCAscores <- as.data.frame(outlinePCA$x)
+colnames(outlinePCAscores) <- gsub("Comp", "PC", colnames(outlinePCAscores))
+
+# create plot labels
+varianceTab <- summaryPca$PC.summary
+colnames(varianceTab) <- gsub("Comp", "PC", colnames(varianceTab))
+variance <- varianceTab["Proportion of Variance", "PC1"]
+variance <- round(100 * variance, 1)
+labelX <- paste0("PC1 (", variance, "%)")
+variance <- varianceTab["Proportion of Variance", "PC2"]
+variance <- round(100 * variance, 1)
+labelY <- paste0("PC2 (", variance, "%)")
+
+ggplot(outlinePCAscores, aes(x = PC1, y = PC2, label = dataOtlMm$nr)) +
+  geom_point() + scale_shape_manual(name = "", values = c(1:3)) +
+  scale_color_manual(name = "", values = rainbow(3)) + 
+  labs(x = labelX, y = labelY)
+
+iMin1 = which.min(outlinePCAscores$PC1)
+row.names(dataOtlMm)[iMin1]
+plotData = as.data.frame(outline3D[,,iMin1])
+colnames(plotData) = c("X", "Y")
+plotMin1 = ggplot(plotData, aes(x = X, y = Y)) + 
+  theme_void() +
+  theme(panel.background = element_rect(color = 'black', fill = "white")) +
+  geom_path(size = 0.5, color = "green") + 
+  coord_fixed()
+plotMin1
+
+iMax1 = which.max(outlinePCAscores$PC1)
+row.names(dataOtlMm)[iMax1]
+plotData = as.data.frame(outline3D[,,iMax1])
+colnames(plotData) = c("X", "Y")
+plotMax1 = ggplot(plotData, aes(x = X, y = Y)) + 
+  geom_path(size = 0.5, color = "green") + 
+  theme_void() +
+  theme(panel.background = element_rect(color = 'black', fill = "white")) +
+  coord_fixed()
+plotMax1
+
+iMin2 = which.min(outlinePCAscores$PC2)
+row.names(dataOtlMm)[iMin2]
+plotData = as.data.frame(outline3D[,,iMin2])
+colnames(plotData) = c("X", "Y")
+plotMin2 = ggplot(plotData, aes(x = X, y = Y)) + 
+  geom_path(size = 0.5, color = "green") + 
+  theme_void() +
+  theme(panel.background = element_rect(color = 'black', fill = "white")) +
+  coord_fixed()
+plotMin2
+
+iMax2 = which.max(outlinePCAscores$PC2)
+row.names(dataOtlMm)[iMax2]
+plotData = as.data.frame(outline3D[,,iMax2])
+colnames(plotData) = c("X", "Y")
+plotMax2 = ggplot(plotData, aes(x = X, y = Y)) + 
+  geom_path(size = 0.5, color = "green") + 
+  theme_void() +
+  theme(panel.background = element_rect(color = 'black', fill = "white")) +
+  coord_fixed()
+plotMax2
+
+plotTxt = dataOtlMm[c(iMin1, iMax1, iMin2, iMax2), 1:5]
+plotTxt = cbind(plotTxt, outlinePCAscores[c(iMin1, iMax1, iMin2, iMax2), c(1,2)])
+plotTxt$genSpec = gsub("-", " ", plotTxt$genSpec)
+# plotTxt$nudge = c(0.01, -0.01, -0.01, 0.01)
+
+plotPca = ggplot(outlinePCAscores, aes(x = PC1, y = PC2)) +
+  geom_point() + 
+  coord_cartesian(xlim = c(-0.16, 0.13), ylim = c(-0.06, 0.06)) +
+  geom_segment(aes(x = PC1[iMin1], y = PC2[iMin1], 
+                   xend = PC1[iMin1], yend = 0.03)) +
+  geom_segment(aes(x = PC1[iMax1], y = PC2[iMax1], 
+                   xend = PC1[iMax1], yend = -0.03)) +
+  geom_segment(aes(x = PC1[iMin2], y = PC2[iMin2], 
+                   xend = -0.06, yend = PC2[iMin2])) +
+  geom_segment(aes(x = PC1[iMax2], y = PC2[iMax2], 
+                   xend = 0.06, yend = PC2[iMax2])) +
+  geom_text(plotTxt, mapping = aes(x=PC1, y=PC2, label=genSpec), nudge_y = -0.01) +
+  labs(x = labelX, y = labelY)
+plotPca
+
+ggdraw(plotPca) +
+  draw_plot(plotMin1, x = 0.12, y = 0.7, width = 0.15, height = 0.15) +
+  draw_plot(plotMax1, x = 0.8, y = 0.3, width = 0.15, height = 0.15) +
+  draw_plot(plotMin2, x = 0.3, y = 0.15, width = 0.15, height = 0.15) +
+  draw_plot(plotMax2, x = 0.75, y = 0.8, width = 0.15, height = 0.15) 
+
+library(psych)
+corTest(dataWing$R, outlinePCAscores[ , 1:nPc99])
+
+```
+
+## Phylogenetic signal
+
+```{r physig}
+
+# wing length
+namedVec = dataWingSpec$R  
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# wing area
+namedVec = dataWingSpec$S
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# second moment of wing area
+namedVec = dataWingSpec$S2
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# wing aspect ratio
+namedVec = dataWingSpec$AR
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "lambda") 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# mean wing chord
+namedVec = dataWingSpec$meanC
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# r2
+namedVec = dataWingSpec$r2
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+# r2*
+namedVec = dataWingSpec$r2star
+names(namedVec) <- dataWingSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
+
+otlPcaScoSpec = aggregate(outlinePCAscores, by = list(dataWing$genSpec), FUN = mean)
+otlPcaScoSpec = data.frame(otlPcaScoSpec, row.names = 1)
+
+# mulitvariate phylogenetic signal in wing outline
+dataOtlSpec3D <- arrayspecs(dataOtlSpec[, xyNames], p, k)
+dimnames(dataOtlSpec3D)[[3]] <- row.names(dataOtlSpec)
+otlPs <- physignal(A = dataOtlSpec3D, phy = tree)
+summary(otlPs)
+plot(otlPs)
+
+```
+
+## Outline allometry
+
+### Lambda = 1
+
+```{r lambda1}
+
+otlSpecGdf <- geomorph.data.frame(coords = dataOtlSpec3D, phy = tree, log_b = log(dataWingSpec$R))
+
+otlPgls <- procD.pgls(coords ~ log_b, 
+                      phy = tree, 
+                      lambda = 1,
+                      data = otlSpecGdf, 
+                      print.progress = FALSE)
+anova(otlPgls)
+preds <- shape.predictor(otlPgls$GM$pgls.fitted, 
+                         x = otlSpecGdf$log_b, 
+                         Intercept = TRUE, 
+                         predmin = min(otlSpecGdf$log_b), 
+                         predmax = max(otlSpecGdf$log_b))
+plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points", label = TRUE)
+
+```
+
+### Lambda = 0
+
+```{r lambda0}
+
+otlPgls <- procD.pgls(coords ~ log_b, 
+                      phy = tree, 
+                      lambda = 0,
+                      data = otlSpecGdf, 
+                      print.progress = FALSE)
+anova(otlPgls)
+preds <- shape.predictor(otlPgls$GM$pgls.fitted, 
+                         x = otlSpecGdf$log_b, 
+                         Intercept = TRUE, 
+                         predmin = min(otlSpecGdf$log_b), 
+                         predmax = max(otlSpecGdf$log_b))
+plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points", label = TRUE)
+
+```
+
+## Session information
+
+```{r info}
+sessionInfo()
+```
+
+
