@@ -1,11 +1,11 @@
 ---
 title: "Analysis of Tachinidae wing outline"
-subtitle: "Supplementary document with statistical analysis"
+subtitle: "<https://drawwing.github.io/Tachinidae-wing-outline>"
 author: 
   - name: "Adam Tofilski"
     affiliation: University of Agriculture in Krakow, Poland
     orcid: 0000-0002-3898-7029
-date: today
+date-modified: last-modified
 date-format: iso
 format: 
   html:
@@ -30,7 +30,7 @@ options(digits=3)
 ```{r libraries}
 # calculations
 library(geomorph) # GPA 
-library(Morpho) # LDA
+# library(Morpho) # LDA
 library(phytools) # phylosig
 library(caper) # comparative.data
 
@@ -69,8 +69,7 @@ linkX <- seq(from=1, to=p-1)
 linkY <- seq(from=2, to=p)
 links <- cbind(linkX, linkY)
 
-GP1 <- gridPar(pt.bg = "blue", link.col = "blue", pt.size = 1, tar.pt.bg = "red",
-  tar.link.col = "red")
+GP1 <- gridPar(pt.bg = "blue", link.col = "blue", pt.size = 0.5, tar.pt.bg = "red", tar.link.col = "red", tar.pt.size = 0.5)
 
 ```
 
@@ -250,11 +249,7 @@ polygon_S2 <- function(otl) {
 ```{r read-data}
 
 # read outline data
-dataOtlXy <- read.csv(
-  "obrys-males.csv",
-  sep = ";",
-  row.names = 1
-)
+dataOtlXy = read.csv("Tachinidae-wing-outline.csv", row.names = 1)
 
 # scale parameters
 unitFactor <- 1000      # 1 m = 1000 mm
@@ -265,10 +260,10 @@ scale <- unitFactor / resolution
 dataOtlMm <- dataOtlXy * scale
 
 # extract wing metadata from row names
-wingInfo <- stringr::str_split_fixed(rownames(dataOtlXy), "-", 5)[, 1:4]
-colnames(wingInfo) <- c("genus", "species", "sex", "nr")
+dataInfo <- stringr::str_split_fixed(rownames(dataOtlXy), "-", 5)[, 1:4]
+colnames(dataInfo) <- c("genus", "species", "sex", "nr")
 
-dataWing <- as.data.frame(wingInfo)
+dataWing <- as.data.frame(dataInfo)
 rownames(dataWing) <- rownames(dataOtlMm)
 
 # combined genus–species label
@@ -279,11 +274,23 @@ dataOtlMm <- cbind(dataWing, dataOtlMm)
 
 ```
 
+## Read thorax data
+
+```{r read-thorax}
+
+dataThorax <- read.csv("Tachinidae-thorax.csv", sep = ";")
+
+dataThorax = dataThorax[, c("nr", "thorax")]
+dataWing = merge(dataWing, dataThorax, by = "nr", all.x = TRUE, sort = FALSE)
+dataWing = dataWing[order(dataWing$genSpec), ]
+
+```
+
 ## Create tree
 
 ```{r tree}
 
-taxonomy = read.csv("taxonomy-males.csv", sep = ";", row.names = 1)
+taxonomy = read.csv("Tachinidae-taxonomy.csv", sep = ";", row.names = 1)
 
 # verify taxonomy with gbif
 nameSpecies = taxonomy$species
@@ -422,31 +429,189 @@ summary(dataWing$r2)
 dataWing$r2star = dataWing$r2 / dataWing$R # nondimensional radius of second moment of area
 summary(dataWing$r2star)
 
+# write.csv(dataWing, "dataWing.csv")
+
 ```
 
-## Wing length regression
+## Thorax width regression
 
-```{r regression}
+```{r TH-reg}
 
-dataWingSpec = log(dataWing[ , c("CS", "R", "S", "S2", "AR", "meanC", "r2", "r2star")])
-dataWingSpec <- aggregate(dataWingSpec, by = list(dataWing$genSpec), FUN = mean)
-colnames(dataWingSpec)[1] = "genSpec"
+dataSpec = dataWing[ , c("genSpec", "CS", "R", "S", "S2", "AR", "meanC", "r2", "r2star", "thorax")]
+dataSpec = data.frame(dataSpec, row.names = 1)  # move column 1 to row names
 
-dataWingLog = log(dataWing[ , c("CS", "R", "S", "S2", "AR", "meanC", "r2", "r2star")])
+dataWingLog = log(dataSpec)
 colnames(dataWingLog) = paste0("log", colnames(dataWingLog))
-
-dataSpecLog <- aggregate(dataWingLog, by = list(dataWing$genSpec), FUN = mean)
-colnames(dataSpecLog)[1] = "genSpec"
+dataWingLog$genSpec = rownames(dataSpec)
 
 dataPgls = caper::comparative.data(
   phy = tree,
-  data = dataSpecLog,
+  data = dataWingLog,
   names.col = "genSpec",
   vcv = TRUE,
   na.omit = TRUE
 )
 
 ```
+
+### Wing length
+
+```{r TH-R}
+
+fit <- pgls( logR ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+df <- fit$n - fit$k
+tval <- qt(0.975, df)
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x = dataPgls$data$logthorax, y=dataPgls$data$logR, fit = fit$fitted)
+figRegT = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "log(thorax length)",
+    y = "log(wing length)"
+  )
+figRegT
+
+```
+
+### Wing area
+
+```{r TH-S}
+
+fit <- pgls(logS ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+df <- fit$n - fit$k
+tval <- qt(0.975, df)
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logS, fit = fit$fitted)
+figRegA = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(S)"
+  )
+
+```
+
+### Second moment of Wing area
+
+```{r TH-S2}
+
+fit <- pgls(logS2 ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logS2, fit = fit$fitted)
+figRegB = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(S2)"
+  )
+
+```
+
+### Wing aspect ratio
+
+```{r TH-AR}
+
+fit <- pgls(logAR ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logAR, fit = fit$fitted)
+figRegC = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(AR)"
+  )
+
+```
+
+### Mean wing chord
+
+```{r TH-c}
+
+fit <- pgls(logmeanC ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logmeanC, fit = fit$fitted)
+figRegD = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(c)"
+  )
+
+```
+
+### Radius of second moment of area
+
+```{r TH-r2}
+
+fit <- pgls(logr2 ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logr2 , fit = fit$fitted)
+figRegE = ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(r2)"
+  )
+
+```
+
+### Nondimensional radius of second moment of area
+
+```{r TH-r2star}
+
+fit <- pgls(logr2star ~ logthorax, data=dataPgls, lambda = "ML")
+summary(fit)
+# Wald confidence intervals 
+coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
+coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
+dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logr2star, fit = fit$fitted)
+figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
+  geom_point() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  labs(
+    x = "",
+    y = "log(r2*)"
+  )
+
+```
+
+### Regression plots
+
+```{r TH-figR}
+
+figReg = ggarrange(figRegA, figRegB, figRegC, figRegD, figRegE, figRegF, 
+          labels = c("a", "b", "c", "d", "e", "f"), 
+          font.label = list(size = 12, face = "bold"),
+          ncol = 2, nrow = 3)
+annotate_figure(figReg, bottom = text_grob("log(thorax width)"))
+
+```
+
+## Wing length regression
 
 ### Wing area
 
@@ -467,6 +632,7 @@ figRegA = ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(S)"
   )
+figRegA
 
 ```
 
@@ -487,6 +653,7 @@ figRegB = ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(S2)"
   )
+figRegB
 
 ```
 
@@ -507,6 +674,7 @@ figRegC = ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(AR)"
   )
+figRegC
 
 ```
 
@@ -527,6 +695,7 @@ figRegD = ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(c)"
   )
+figRegD
 
 ```
 
@@ -547,6 +716,7 @@ figRegE = ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(r2)"
   )
+figRegE
 
 ```
 
@@ -567,6 +737,7 @@ figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
     x = "",
     y = "log(r2*)"
   )
+figRegF
 
 ```
 
@@ -575,7 +746,7 @@ figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
 ```{r figR}
 
 figReg = ggarrange(figRegA, figRegB, figRegC, figRegD, figRegE, figRegF, 
-          labels = c("a", "R", "c", "d", "e", "f"), 
+          labels = c("a", "b", "c", "d", "e", "f"), 
           font.label = list(size = 12, face = "bold"),
           ncol = 2, nrow = 3)
 annotate_figure(figReg, bottom = text_grob("log(wing length)"))
@@ -701,34 +872,38 @@ corTest(dataWing$R, outlinePCAscores[ , 1:nPc99])
 
 ```{r physig}
 
+# thorax width
+namedVec = dataSpec$thorax 
+names(namedVec) <- dataSpec$genSpec 
+phylosig(tree, namedVec, method = "K", test = TRUE) 
 # wing length
-namedVec = dataWingSpec$R  
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$R  
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # wing area
-namedVec = dataWingSpec$S
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$S
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # second moment of wing area
-namedVec = dataWingSpec$S2
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$S2
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # wing aspect ratio
-namedVec = dataWingSpec$AR
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$AR
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "lambda") 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # mean wing chord
-namedVec = dataWingSpec$meanC
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$meanC
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # r2
-namedVec = dataWingSpec$r2
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$r2
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # r2*
-namedVec = dataWingSpec$r2star
-names(namedVec) <- dataWingSpec$genSpec 
+namedVec = dataSpec$r2star
+names(namedVec) <- dataSpec$genSpec 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 
 otlPcaScoSpec = aggregate(outlinePCAscores, by = list(dataWing$genSpec), FUN = mean)
@@ -749,20 +924,20 @@ plot(otlPs)
 
 ```{r lambda1}
 
-otlSpecGdf <- geomorph.data.frame(coords = dataOtlSpec3D, phy = tree, log_b = log(dataWingSpec$R))
+otlSpecGdf <- geomorph.data.frame(coords = dataOtlSpec3D, phy = tree, logR = log(dataSpec$R))
 
-otlPgls <- procD.pgls(coords ~ log_b, 
+otlPgls <- procD.pgls(coords ~ logR, 
                       phy = tree, 
                       lambda = 1,
                       data = otlSpecGdf, 
                       print.progress = FALSE)
 anova(otlPgls)
 preds <- shape.predictor(otlPgls$GM$pgls.fitted, 
-                         x = otlSpecGdf$log_b, 
+                         x = otlSpecGdf$logR, 
                          Intercept = TRUE, 
-                         predmin = min(otlSpecGdf$log_b), 
-                         predmax = max(otlSpecGdf$log_b))
-plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points", label = TRUE)
+                         predmin = min(otlSpecGdf$logR), 
+                         predmax = max(otlSpecGdf$logR))
+plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points")
 
 ```
 
@@ -770,18 +945,18 @@ plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars =
 
 ```{r lambda0}
 
-otlPgls <- procD.pgls(coords ~ log_b, 
+otlPgls <- procD.pgls(coords ~ logR, 
                       phy = tree, 
                       lambda = 0,
                       data = otlSpecGdf, 
                       print.progress = FALSE)
 anova(otlPgls)
 preds <- shape.predictor(otlPgls$GM$pgls.fitted, 
-                         x = otlSpecGdf$log_b, 
+                         x = otlSpecGdf$logR, 
                          Intercept = TRUE, 
-                         predmin = min(otlSpecGdf$log_b), 
-                         predmax = max(otlSpecGdf$log_b))
-plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points", label = TRUE)
+                         predmin = min(otlSpecGdf$logR), 
+                         predmax = max(otlSpecGdf$logR))
+plotRefToTarget(preds$predmin, preds$predmax, mag = 1, links = links, gridPars = GP1,  method = "points")
 
 ```
 
