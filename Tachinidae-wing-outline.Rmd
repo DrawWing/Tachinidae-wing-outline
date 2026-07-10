@@ -33,6 +33,7 @@ library(geomorph) # GPA
 # library(Morpho) # LDA
 library(phytools) # phylosig
 library(caper) # comparative.data
+library(psych) # corTest
 
 # plotting and visualization
 library(ggplot2)# plots
@@ -254,9 +255,11 @@ dataOtlXy = read.csv("Tachinidae-wing-outline.csv", row.names = 1)
 # scale parameters
 unitFactor <- 1000      # 1 m = 1000 mm
 resolution <- 282196    # pixels per meter
-scale <- unitFactor / resolution
+micronsPerPixel = 1000000/resolution
+micronsPerPixel
 
 # convert pixels to millimeters
+scale <- unitFactor / resolution 
 dataOtlMm <- dataOtlXy * scale
 
 # extract wing metadata from row names
@@ -408,7 +411,7 @@ summary(dataWing$R)
 
 # histogram of wing length
 ggplot(dataWing, aes(x=R)) + 
-  geom_histogram() +
+  geom_histogram(binwidth = 0.2, color = "blue", fill = "white") +
     labs(x = "wing length (mm)")
 
 dataWing$S = areaVec # wing area
@@ -465,15 +468,22 @@ df <- fit$n - fit$k
 tval <- qt(0.975, df)
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x = dataPgls$data$logthorax, y=dataPgls$data$logR, fit = fit$fitted)
-figRegT = ggplot(dataPlot, aes(x = x, y = y)) +
+
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logR),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
+ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
-    x = "log(thorax length)",
-    y = "log(wing length)"
+    x = "thorax width (mm)",
+    y = "wing length (mm)"
   )
-figRegT
 
 ```
 
@@ -488,13 +498,20 @@ df <- fit$n - fit$k
 tval <- qt(0.975, df)
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logS, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logS),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegA = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(S)"
+    y = expression(italic(S)~"("*mm^2*")")
   )
 
 ```
@@ -508,13 +525,20 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logS2, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logS2),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegB = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(S2)"
+    y = expression(italic(S[2])~"("*mm^4*")")
   )
 
 ```
@@ -528,13 +552,20 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logAR, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logAR),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegC = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(AR)"
+    y = expression(italic(AR))
   )
 
 ```
@@ -548,13 +579,20 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logmeanC, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logmeanC),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegD = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(c)"
+    y = expression(italic(c)~"(mm)")
   )
 
 ```
@@ -568,13 +606,20 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logr2 , fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logr2),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegE = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(r2)"
+    y = expression(italic(r[2])~"(mm)")
   )
 
 ```
@@ -589,12 +634,20 @@ summary(fit)
 coef(fit)["logthorax"] - tval * fit$sterr["logthorax"] # CI lower
 coef(fit)["logthorax"] + tval * fit$sterr["logthorax"] # CI upper
 dataPlot = data.frame(x=dataPgls$data$logthorax, y = dataPgls$data$logr2star, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logthorax),
+  y = exp(dataPgls$data$logr2star),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(r2*)"
+    y = expression(italic(r)[2]*"*")
   )
 
 ```
@@ -607,7 +660,7 @@ figReg = ggarrange(figRegA, figRegB, figRegC, figRegD, figRegE, figRegF,
           labels = c("a", "b", "c", "d", "e", "f"), 
           font.label = list(size = 12, face = "bold"),
           ncol = 2, nrow = 3)
-annotate_figure(figReg, bottom = text_grob("log(thorax width)"))
+annotate_figure(figReg, bottom = text_grob("thorax width (mm)"))
 
 ```
 
@@ -624,15 +677,30 @@ df <- fit$n - fit$k
 tval <- qt(0.975, df)
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logS, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logS),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegA = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(S)"
+    y = expression(italic(S) ~ "(" * mm^2 * ")")
   )
-figRegA
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length(mm)", y = expression(italic(S) ~ "(" * mm^2 * ")")) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -645,15 +713,30 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logS2, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logS2),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegB = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(S2)"
+    y = expression(italic(S[2]) ~ "(" * mm^4 * ")")
   )
-figRegB
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length (mm)", y = expression(italic(S[2]) ~ "(" * mm^4 * ")")) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -666,15 +749,30 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logAR, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logAR),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegC = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(AR)"
+    y = expression(italic(AR))
   )
-figRegC
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length (mm)", y = expression(italic(AR))) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -687,15 +785,30 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logmeanC, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logmeanC),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegD = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(c)"
+    y = expression(italic(c) ~ "(mm)")
   )
-figRegD
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length (mm)", y = expression(italic(c) ~ "(mm)")) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -708,15 +821,30 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logr2, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logr2),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegE = ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(r2)"
+    y = expression(italic(r[2]) ~ "(mm)")
   )
-figRegE
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length (mm)", y = expression(italic(r[2]) ~ "(mm)")) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -729,15 +857,30 @@ summary(fit)
 # Wald confidence intervals 
 coef(fit)["logR"] - tval * fit$sterr["logR"] # CI lower
 coef(fit)["logR"] + tval * fit$sterr["logR"] # CI upper
-dataPlot = data.frame(x=dataPgls$data$logR, y = dataPgls$data$logr2star, fit = fit$fitted)
+dataPlot <- data.frame(
+  x = exp(dataPgls$data$logR),
+  y = exp(dataPgls$data$logr2star),
+  fit = exp(fit$fitted),
+  subfamily = taxonomy$subfamily
+)
 figRegF=ggplot(dataPlot, aes(x = x, y = y)) +
   geom_point() +
   geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
   labs(
     x = "",
-    y = "log(r2*)"
+    y = expression(italic(r)[2] * "*")
   )
-figRegF
+
+ggplot(dataPlot, aes(x = x, y = y, color = subfamily)) +
+  geom_point() +
+  stat_ellipse() +
+  geom_line(aes(y = fit), color = "red", linewidth = 1)+
+  scale_x_log10() +
+  scale_y_log10() +
+  labs(x = "wing length (mm)", y = expression(italic(r)[2] * "*")) +
+  theme(legend.position = "bottom")
 
 ```
 
@@ -749,7 +892,7 @@ figReg = ggarrange(figRegA, figRegB, figRegC, figRegD, figRegE, figRegF,
           labels = c("a", "b", "c", "d", "e", "f"), 
           font.label = list(size = 12, face = "bold"),
           ncol = 2, nrow = 3)
-annotate_figure(figReg, bottom = text_grob("log(wing length)"))
+annotate_figure(figReg, bottom = text_grob("wing length (mm)"))
 
 ```
 
@@ -842,28 +985,39 @@ plotTxt = cbind(plotTxt, outlinePCAscores[c(iMin1, iMax1, iMin2, iMax2), c(1,2)]
 plotTxt$genSpec = gsub("-", " ", plotTxt$genSpec)
 # plotTxt$nudge = c(0.01, -0.01, -0.01, 0.01)
 
-plotPca = ggplot(outlinePCAscores, aes(x = PC1, y = PC2)) +
+
+df <- data.frame(
+  PC1 = outlinePCAscores$PC1,
+  PC2 = outlinePCAscores$PC2,
+  subfamily = taxonomy$subfamily
+)
+# outlinePCAscores$subfamily = taxonomy$subfamily
+
+plotPca = ggplot(df, aes(x = PC1, y = PC2, color = subfamily)) +
   geom_point() + 
+  stat_ellipse() + 
   coord_cartesian(xlim = c(-0.16, 0.13), ylim = c(-0.06, 0.06)) +
-  geom_segment(aes(x = PC1[iMin1], y = PC2[iMin1], 
-                   xend = PC1[iMin1], yend = 0.03)) +
-  geom_segment(aes(x = PC1[iMax1], y = PC2[iMax1], 
-                   xend = PC1[iMax1], yend = -0.03)) +
-  geom_segment(aes(x = PC1[iMin2], y = PC2[iMin2], 
-                   xend = -0.06, yend = PC2[iMin2])) +
-  geom_segment(aes(x = PC1[iMax2], y = PC2[iMax2], 
-                   xend = 0.06, yend = PC2[iMax2])) +
-  geom_text(plotTxt, mapping = aes(x=PC1, y=PC2, label=genSpec), nudge_y = -0.01) +
-  labs(x = labelX, y = labelY)
+  annotate("segment", x = df$PC1[iMin1], y = df$PC2[iMin1], 
+                   xend = df$PC1[iMin1], yend = 0.03) +
+  annotate("segment", x = df$PC1[iMax1], y = df$PC2[iMax1], 
+                   xend = df$PC1[iMax1], yend = -0.03) +
+  annotate("segment", x = df$PC1[iMin2], y = df$PC2[iMin2], 
+                   xend = -0.06, yend = df$PC2[iMin2]) +
+  annotate("segment", x = df$PC1[iMax2], y = df$PC2[iMax2], 
+                   xend = 0.06, yend = df$PC2[iMax2]) +
+  geom_text(plotTxt, mapping = aes(x=PC1, y=PC2, label=genSpec), 
+            nudge_y = -0.01, inherit.aes = FALSE) +
+  labs(x = labelX, y = labelY) + 
+  theme(legend.position = "bottom")
 plotPca
 
 ggdraw(plotPca) +
   draw_plot(plotMin1, x = 0.12, y = 0.7, width = 0.15, height = 0.15) +
   draw_plot(plotMax1, x = 0.8, y = 0.3, width = 0.15, height = 0.15) +
-  draw_plot(plotMin2, x = 0.3, y = 0.15, width = 0.15, height = 0.15) +
-  draw_plot(plotMax2, x = 0.75, y = 0.8, width = 0.15, height = 0.15) 
+  draw_plot(plotMin2, x = 0.3, y = 0.3, width = 0.15, height = 0.15) +
+  draw_plot(plotMax2, x = 0.72, y = 0.8, width = 0.15, height = 0.15) 
 
-library(psych)
+# correlations between wing length and principal components
 corTest(dataWing$R, outlinePCAscores[ , 1:nPc99])
 
 ```
