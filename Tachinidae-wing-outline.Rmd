@@ -78,7 +78,14 @@ GP1 <- gridPar(pt.bg = "blue", link.col = "blue", pt.size = 0.5, tar.pt.bg = "re
 
 ```{r functions}
 
-# calculate signed angle between two vectors in radians
+# calculate the signed angle in radians between two 2D vectors
+#
+# The result is in radians, in the range (-pi, pi].
+# It expects two numeric vectors of length 2, representing x/y coordinates.
+#
+# Example:
+#   signed_angle(c(1, 0), c(0, 1))  == pi / 2
+#   signed_angle(c(0, 1), c(1, 0))  == -pi / 2
 signed_angle <- function(a, b) {
   stopifnot(
     is.numeric(a), 
@@ -93,9 +100,16 @@ signed_angle <- function(a, b) {
   atan2(cross, dot)
 }
 
-# calculate second moment of area of a closed outline
-# otl: matrix (p x 2) of ordered outline coordinates
-# n: number of integration strips
+# calculate the second moment of area of a wing outline
+#
+# The outline is translated and rotated so that its longitudinal axis is
+# horizontal, then the profile is integrated across a set of strips. 
+#
+# Input: a matrix with p rows and 2 columns, ordered along the outline.
+# n controls the number of integration strips used in approximation.
+#
+# Output: a list with wing length, area, second moment of area, and the
+# intermediate strip-wise values used for diagnostics.
 moment_of_inertia <- function(otl, n = 100L) {
   stopifnot(
     is.matrix(otl),
@@ -175,8 +189,12 @@ moment_of_inertia <- function(otl, n = 100L) {
   )
 }
 
-# calculate polygon area (signed)
-# otl: matrix of ordered counter-clockwise outline coordinates
+# calculate polygon area
+#
+# The shoelace formula gives a signed area, but this function returns only the
+# absolute value so the result is always non-negative regardless of vertex order.
+#
+# Input: a matrix with p rows and 2 columns, ordered along the outline.
 polygon_area <- function(otl) {
   stopifnot(
     is.matrix(otl),
@@ -195,10 +213,17 @@ polygon_area <- function(otl) {
     otl[-1L, 1L] * otl[-nrow(otl), 2L]
   ) / 2
 
-  A
+  abs(A)
 }
 
-# second moment of area of open polygon about axis through first and last point
+# calculate the second moment of area of a polygon about its first-to-last axis
+#
+# The polygon is translated to the reference axis and rotated so the axis is
+# horizontal; the shoelace formula then integrates the squared distance of each
+# strip from that axis.
+#
+# Output: the absolute second-moment magnitude, so the value is non-negative even
+# if the vertex order is clockwise or counter-clockwise.
 polygon_S2 <- function(otl) {
   stopifnot(
     is.matrix(otl),
@@ -206,11 +231,10 @@ polygon_S2 <- function(otl) {
     nrow(otl) >= 3L
   )
 
-  if (identical(otl[1L, ], otl[nrow(otl), ])) 
-    stop("Use exclusively open polygon.")
-  
-  # close polygon 
-  otl <- rbind(otl, otl[1L, ])
+  # close polygon if needed
+  if (!identical(otl[1L, ], otl[nrow(otl), ])) {
+    otl <- rbind(otl, otl[1L, ])
+  }
 
   # translate outline to penultimate landmark because last overlaps with first
   otl <- sweep(otl, 2L, otl[nrow(otl)-1, ], "-")
@@ -1045,7 +1069,6 @@ phylosig(tree, namedVec, method = "K", test = TRUE)
 # wing aspect ratio
 namedVec = dataSpec$AR
 names(namedVec) <- dataSpec$genSpec 
-phylosig(tree, namedVec, method = "lambda") 
 phylosig(tree, namedVec, method = "K", test = TRUE) 
 # mean wing chord
 namedVec = dataSpec$meanC
